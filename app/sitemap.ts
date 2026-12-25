@@ -1,6 +1,6 @@
 import type { MetadataRoute } from "next";
 
-const BASE_URL = "https://nzksmart.vercel.app";
+const BASE_URL = "https://kilimo-ai.norzah.dev";
 
 export default function sitemap(): MetadataRoute.Sitemap {
   const lastModified = new Date();
