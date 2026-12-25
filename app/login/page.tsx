@@ -3,7 +3,7 @@
 import { useState, useEffect, Suspense } from 'react'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { motion } from 'framer-motion'
+import { motion, MotionConfig, type Variants } from 'framer-motion'
 import { createClient } from '@/lib/supabase/client'
 import { fetchOrCreateProfile, roleRedirectPath } from '@/lib/profile'
 import { useLanguage } from '@/lib/language-context'
@@ -11,10 +11,19 @@ import { useSiteSettings } from '@/lib/site-settings-context'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Sprout, AlertCircle, Mail } from 'lucide-react'
+import { Sprout, AlertCircle, Mail, Eye, EyeOff, Loader2 } from 'lucide-react'
 import { ThemeToggle } from '@/components/ui/theme-toggle'
 
 type ErrorType = 'credentials' | 'unconfirmed' | 'generic' | 'deactivated' | null
+
+const container: Variants = {
+  hidden: {},
+  show: { transition: { staggerChildren: 0.07, delayChildren: 0.1 } },
+}
+const item: Variants = {
+  hidden: { opacity: 0, y: 12 },
+  show: { opacity: 1, y: 0, transition: { duration: 0.35, ease: 'easeOut' } },
+}
 
 function GoogleIcon() {
   return (
@@ -39,6 +48,8 @@ function LoginForm() {
   const [googleLoading, setGoogleLoading] = useState(false)
   const [resending, setResending] = useState(false)
   const [resent, setResent] = useState(false)
+  const [showPassword, setShowPassword] = useState(false)
+  const [shakeKey, setShakeKey] = useState(0)
 
   useEffect(() => {
     if (searchParams.get('deactivated') === '1') setErrorType('deactivated')
@@ -48,6 +59,7 @@ function LoginForm() {
     e.preventDefault()
     setLoading(true)
     setErrorType(null)
+    setResent(false)
 
     const supabase = createClient()
     const { data, error } = await supabase.auth.signInWithPassword({ email, password })
@@ -57,6 +69,7 @@ function LoginForm() {
       if (msg.includes('not confirmed') || msg.includes('email_not_confirmed')) setErrorType('unconfirmed')
       else if (msg.includes('invalid') || msg.includes('credentials')) setErrorType('credentials')
       else setErrorType('generic')
+      setShakeKey(k => k + 1)
       setLoading(false)
       return
     }
@@ -93,38 +106,55 @@ function LoginForm() {
     errorType === 'credentials'  ? t.auth.wrongCredentials :
     errorType === 'unconfirmed'  ? t.auth.emailNotConfirmed :
     errorType === 'deactivated'  ? (lang === 'sw' ? 'Akaunti yako imezimwa. Wasiliana na msimamizi.' : 'Your account has been deactivated. Contact an administrator.') :
-    errorType === 'generic'      ? t.auth.wrongCredentials : null
+    errorType === 'generic'      ? (lang === 'sw' ? 'Kuna tatizo. Tafadhali jaribu tena.' : 'Something went wrong. Please try again.') : null
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-4"
+    <MotionConfig reducedMotion="user">
+    <div className="relative min-h-dvh flex items-center justify-center p-4 overflow-hidden"
       style={{ background: 'linear-gradient(135deg, var(--sidebar) 0%, #0a1a0f 100%)' }}>
 
-      <div className="absolute top-4 right-4 flex items-center gap-2">
+      {/* decorative background */}
+      <div aria-hidden className="pointer-events-none absolute inset-0">
+        <motion.div className="absolute -top-32 -left-24 h-96 w-96 rounded-full blur-3xl"
+          style={{ backgroundColor: 'var(--primary)', opacity: 0.25 }}
+          animate={{ x: [0, 30, 0], y: [0, 20, 0] }} transition={{ duration: 14, repeat: Infinity, ease: 'easeInOut' }} />
+        <motion.div className="absolute -bottom-32 -right-24 h-96 w-96 rounded-full blur-3xl"
+          style={{ backgroundColor: 'var(--accent)', opacity: 0.15 }}
+          animate={{ x: [0, -30, 0], y: [0, -20, 0] }} transition={{ duration: 18, repeat: Infinity, ease: 'easeInOut' }} />
+        <div className="absolute inset-0 opacity-[0.04]"
+          style={{ backgroundImage: 'linear-gradient(#fff 1px, transparent 1px), linear-gradient(90deg, #fff 1px, transparent 1px)', backgroundSize: '40px 40px' }} />
+      </div>
+
+      <div className="absolute top-4 right-4 z-10 flex items-center gap-2">
         <button onClick={() => setLang(lang === 'sw' ? 'en' : 'sw')}
-          className="text-xs font-medium text-white/60 hover:text-white px-2 py-1 rounded transition-colors">
+          aria-label={lang === 'sw' ? 'Switch to English' : 'Badili kwa Kiswahili'}
+          className="text-xs font-medium text-white/70 hover:text-white hover:bg-white/10 min-h-9 min-w-9 px-2.5 rounded-lg transition-colors">
           {lang === 'sw' ? 'EN' : 'SW'}
         </button>
         <ThemeToggle />
       </div>
 
-      <motion.div className="w-full max-w-sm"
-        initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35 }}>
+      <motion.div className="relative w-full max-w-sm"
+        variants={container} initial="hidden" animate="show">
 
-        <div className="flex flex-col items-center mb-8">
-          <Link href="/">
-            <motion.div className="rounded-2xl p-4 mb-4 cursor-pointer overflow-hidden"
-              style={{ backgroundColor: 'var(--primary)' }} whileHover={{ scale: 1.05 }}>
+        <motion.div variants={item} className="flex flex-col items-center mb-8">
+          <Link href="/" aria-label={settings.appName}>
+            <motion.div className="rounded-2xl p-4 mb-4 cursor-pointer overflow-hidden shadow-lg"
+              style={{ backgroundColor: 'var(--primary)' }} whileHover={{ scale: 1.05, rotate: -3 }} whileTap={{ scale: 0.95 }}>
               {settings.logoUrl
-                ? <img src={settings.logoUrl} alt="" className="h-9 w-9 object-cover rounded" />
+                // eslint-disable-next-line @next/next/no-img-element
+                ? <img src={settings.logoUrl} alt={settings.appName} className="h-9 w-9 object-cover rounded" />
                 : <Sprout className="h-9 w-9 text-white" />
               }
             </motion.div>
           </Link>
           <h1 className="text-2xl font-bold text-white">{settings.appName}</h1>
-          <p className="text-white/50 mt-1 text-sm">{t.nav.appTagline}</p>
-        </div>
+          <p className="text-white/60 mt-1 text-sm">{t.nav.appTagline}</p>
+        </motion.div>
 
-        <div className="rounded-2xl p-6 shadow-2xl" style={{ backgroundColor: 'var(--surface)' }}>
+        <motion.div variants={item}
+          className="rounded-2xl p-6 shadow-2xl border"
+          style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}>
           <h2 className="text-lg font-semibold mb-1" style={{ color: 'var(--text)' }}>{t.auth.formTitle}</h2>
           <p className="text-sm mb-5" style={{ color: 'var(--text-muted)' }}>{t.auth.formSubtitle}</p>
 
@@ -144,12 +174,24 @@ function LoginForm() {
                     </Link>
                   )}
                 </div>
-                <Input id="password" type="password" placeholder={t.auth.passwordPlaceholder}
-                  value={password} onChange={e => setPassword(e.target.value)} required autoComplete="current-password" />
+                <div className="relative">
+                  <Input id="password" type={showPassword ? 'text' : 'password'} placeholder={t.auth.passwordPlaceholder}
+                    className="pr-10" aria-invalid={errorType === 'credentials' || undefined}
+                    value={password} onChange={e => setPassword(e.target.value)} required autoComplete="current-password" />
+                  <button type="button" onClick={() => setShowPassword(s => !s)}
+                    aria-label={showPassword ? (lang === 'sw' ? 'Ficha nywila' : 'Hide password') : (lang === 'sw' ? 'Onyesha nywila' : 'Show password')}
+                    aria-pressed={showPassword}
+                    className="absolute right-1 top-1/2 -translate-y-1/2 h-8 w-8 flex items-center justify-center rounded-md hover:bg-(--surface-2)"
+                    style={{ color: 'var(--text-muted)' }}>
+                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
               </div>
 
               {errorMsg && (
-                <motion.div initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }}
+                <motion.div key={shakeKey} role="alert"
+                  initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0, x: [0, -6, 6, -4, 4, 0] }}
+                  transition={{ duration: 0.4 }}
                   className="rounded-lg px-3 py-2.5 text-sm"
                   style={{ backgroundColor: 'rgba(185,28,28,0.08)', color: 'var(--danger)', border: '1px solid rgba(185,28,28,0.2)' }}>
                   <div className="flex items-start gap-2">
@@ -168,16 +210,19 @@ function LoginForm() {
                 </motion.div>
               )}
 
-              <Button type="submit" className="w-full" disabled={loading}>
-                {loading ? t.auth.loggingIn : t.auth.login}
-              </Button>
+              <motion.div whileTap={{ scale: 0.98 }}>
+                <Button type="submit" className="w-full" disabled={loading}>
+                  {loading && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+                  {loading ? t.auth.loggingIn : t.auth.login}
+                </Button>
+              </motion.div>
             </form>
           )}
 
           {settings.emailLoginEnabled && settings.googleLoginEnabled && (
             <div className="flex items-center gap-3 my-4">
               <div className="flex-1 h-px" style={{ backgroundColor: 'var(--border)' }} />
-              <span className="text-xs" style={{ color: 'var(--text-muted)' }}>au</span>
+              <span className="text-xs" style={{ color: 'var(--text-muted)' }}>{lang === 'sw' ? 'au' : 'or'}</span>
               <div className="flex-1 h-px" style={{ backgroundColor: 'var(--border)' }} />
             </div>
           )}
@@ -187,9 +232,9 @@ function LoginForm() {
               type="button"
               onClick={handleGoogleLogin}
               disabled={googleLoading}
-              className="w-full flex items-center justify-center gap-2.5 h-10 rounded-lg border text-sm font-medium transition-colors hover:bg-[var(--surface-2)] disabled:opacity-60"
+              className="w-full flex items-center justify-center gap-2.5 h-10 rounded-lg border text-sm font-medium transition-colors hover:bg-(--surface-2) active:scale-[0.98] disabled:opacity-60"
               style={{ borderColor: 'var(--border)', color: 'var(--text)', backgroundColor: 'var(--surface)' }}>
-              <GoogleIcon />
+              {googleLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <GoogleIcon />}
               {googleLoading
                 ? (lang === 'sw' ? 'Inaelekeza...' : 'Redirecting...')
                 : (lang === 'sw' ? 'Ingia na Google' : 'Continue with Google')}
@@ -210,15 +255,16 @@ function LoginForm() {
               </Link>
             </p>
           )}
-        </div>
+        </motion.div>
       </motion.div>
     </div>
+    </MotionConfig>
   )
 }
 
 export default function LoginPage() {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<div className="min-h-dvh" style={{ background: 'linear-gradient(135deg, var(--sidebar) 0%, #0a1a0f 100%)' }} />}>
       <LoginForm />
     </Suspense>
   )
